@@ -1,0 +1,66 @@
+# Home Assistant Package: Echo Show Return-to-Context Screen Router
+# Full build write-up: https://localsmarthomeguide.com/articles/echo-show-8-to-home-assistant-smart-display/
+#
+# Purpose:
+#   Keeps a View Assist kiosk from getting stranded on a stale camera, timer,
+#   weather, or alert screen. Every transient preview timeout, dismiss button,
+#   and Assist completion calls `script.echo_show_return_to_context`:
+#     1. If a recipe / cook-mode flag is active -> navigate to cook mode
+#     2. Otherwise -> navigate to the default clock screen
+#
+# SETUP:
+#   Replace `sensor.echo_show_8_view_assist` with your View Assist satellite entity
+#   and adjust the dashboard paths if your View Assist / cook views differ.
+
+input_boolean:
+  echo_show_recipe_active:
+    name: Echo Show Recipe Active
+    icon: mdi:chef-hat
+
+input_text:
+  echo_show_default_view:
+    name: Echo Show Default View
+    initial: /view-assist/clock
+  echo_show_cook_view:
+    name: Echo Show Cook View
+    initial: /meals-and-recipes/cook
+
+script:
+  echo_show_return_to_context:
+    alias: "Echo Show: return to active context"
+    mode: restart
+    variables:
+      target_device: sensor.echo_show_8_view_assist
+      target_path: >-
+        {% if is_state('input_boolean.echo_show_recipe_active', 'on') %}
+          {{ states('input_text.echo_show_cook_view') }}
+        {% else %}
+          {{ states('input_text.echo_show_default_view') }}
+        {% endif %}
+    sequence:
+      - service: view_assist.navigate
+        data:
+          device: "{{ target_device }}"
+          path: "{{ target_path }}"
+
+  echo_show_timed_preview:
+    alias: "Echo Show: show view then return to context"
+    mode: restart
+    fields:
+      path:
+        name: Dashboard path
+        example: /view-assist/camera
+        required: true
+      hold_seconds:
+        name: Seconds before returning
+        default: 30
+    variables:
+      target_device: sensor.echo_show_8_view_assist
+    sequence:
+      - service: view_assist.navigate
+        data:
+          device: "{{ target_device }}"
+          path: "{{ path }}"
+      - delay:
+          seconds: "{{ hold_seconds | default(30) | int }}"
+      - service: script.echo_show_return_to_context
